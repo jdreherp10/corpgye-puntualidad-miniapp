@@ -29,7 +29,7 @@
       flex-direction: column;
     }
     h1 {
-      font-size: 24px;
+      font-size: 26px;
       margin: 0 0 8px;
       text-transform: capitalize;
       font-weight: 700;
@@ -57,13 +57,13 @@
     .button:disabled { opacity: 0.5; }
     #status {
       margin-top: 28px;
-      padding: 16px;
+      padding: 18px;
       background: var(--secondaryBg);
       border-radius: 12px;
       font-size: 14px;
       color: var(--hint);
       min-height: 24px;
-      line-height: 1.4;
+      line-height: 1.5;
     }
     #status.error { color: #ff6b6b; }
     #status.success { color: #5eda9e; }
@@ -73,40 +73,58 @@
       color: var(--hint);
       text-align: center;
     }
+    .footer-note {
+      margin-top: auto;
+      padding-top: 32px;
+      font-size: 13px;
+      color: var(--hint);
+      text-align: center;
+    }
   </style>
 </head>
 <body>
   <h1>Marcar <span id="tipoLabel">entrada</span></h1>
-  <p class="subtitle">Toca el botón para capturar tu ubicación GPS y registrar la marcación.</p>
+  <p class="subtitle">Tocá el botón para capturar tu GPS y registrar la marcación.</p>
 
   <button class="button" id="confirmar">📍 Confirmar mi ubicación</button>
   <div id="status">Listo para marcar.</div>
 
-  <p class="gps-info">El GPS se obtiene del navegador, con precisión real.</p>
+  <p class="gps-info">Acepta el permiso de ubicación si el navegador lo pide.</p>
+
+  <iframe name="postFrame" id="postFrame" style="display:none;border:0;width:0;height:0;"></iframe>
+
+  <p class="footer-note" id="footerNote"></p>
 
   <script>
+    const SUBMIT_URL = 'https://script.google.com/macros/s/AKfycbwQo66kpLgwMwIKuVLqic_-pbe3F85tr5wNA8VcBr3bqaz05DDE7miMlF0sPKQFNFinzQ/exec';
+
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
-      tg.expand();
-      tg.ready();
-      tg.setHeaderColor && tg.setHeaderColor('bg_color');
+      try { tg.expand(); tg.ready(); } catch (e) {}
     }
 
     const params = new URLSearchParams(window.location.search);
     const tipo = (params.get('tipo') === 'salida') ? 'salida' : 'entrada';
+    const userId = params.get('user_id') || '';
+    const token = params.get('token') || '';
+
     document.getElementById('tipoLabel').textContent = tipo;
+    if (!userId || !token) {
+      document.getElementById('footerNote').textContent =
+        'Esta pantalla solo funciona abriéndola desde el botón del bot.';
+    }
 
     const btn = document.getElementById('confirmar');
-    const status = document.getElementById('status');
+    const statusEl = document.getElementById('status');
 
     function setStatus(text, kind) {
-      status.textContent = text;
-      status.className = kind || '';
+      statusEl.textContent = text;
+      statusEl.className = kind || '';
     }
 
     btn.addEventListener('click', () => {
-      if (!tg) {
-        setStatus('Esta página debe abrirse desde el bot de Telegram, no directamente.', 'error');
+      if (!userId || !token) {
+        setStatus('Faltan datos en el enlace. Volvé al chat y tocá nuevamente el botón.', 'error');
         return;
       }
       if (!navigator.geolocation) {
@@ -120,30 +138,13 @@
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const acc = pos.coords.accuracy;
-          const payload = {
-            tipo: tipo,
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: acc,
-            altitude: pos.coords.altitude,
-            altitude_accuracy: pos.coords.altitudeAccuracy,
-            heading: pos.coords.heading,
-            speed: pos.coords.speed,
-            ts_client: pos.timestamp
-          };
-          setStatus('Coords detectadas: ±' + Math.round(acc) + 'm. Enviando al bot...', 'success');
-
-          try {
-            tg.sendData(JSON.stringify(payload));
-          } catch (e) {
-            setStatus('Error enviando los datos al bot: ' + e.message, 'error');
-            btn.disabled = false;
-          }
+          setStatus('Coords detectadas: ±' + Math.round(acc) + 'm. Enviando...');
+          submitToBackend(pos);
         },
         (err) => {
           let msg = 'No se pudo obtener tu ubicación. ';
-          if (err.code === 1) msg += 'Permití acceso a tu ubicación (Configuración → Telegram → Ubicación).';
-          else if (err.code === 2) msg += 'GPS no disponible. Salí a un lugar con cielo abierto.';
+          if (err.code === 1) msg += 'Tenés que permitir el acceso a la ubicación en el navegador.';
+          else if (err.code === 2) msg += 'GPS no disponible. Salí a un lugar abierto.';
           else if (err.code === 3) msg += 'Timeout. Reintentá en unos segundos.';
           else msg += err.message;
           setStatus(msg, 'error');
@@ -152,6 +153,42 @@
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
     });
+
+    function submitToBackend(pos) {
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = SUBMIT_URL;
+      form.target = 'postFrame';
+      form.enctype = 'application/x-www-form-urlencoded';
+      form.style.display = 'none';
+
+      const fields = {
+        action: 'submit',
+        tipo: tipo,
+        user_id: userId,
+        token: token,
+        lat: String(pos.coords.latitude),
+        lng: String(pos.coords.longitude),
+        acc: pos.coords.accuracy != null ? String(pos.coords.accuracy) : ''
+      };
+      for (const [k, v] of Object.entries(fields)) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = k;
+        input.value = v;
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+
+      setStatus('Marcación enviada. La confirmación te llega en Telegram en segundos.', 'success');
+
+      setTimeout(() => {
+        if (tg && typeof tg.close === 'function') {
+          try { tg.close(); } catch (e) {}
+        }
+      }, 2500);
+    }
   </script>
 </body>
 </html>
