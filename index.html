@@ -181,7 +181,7 @@
       document.body.appendChild(form);
       form.submit();
 
-      setStatus('Marcación enviada. La confirmación te llega en Telegram en segundos.', 'success');
+      setStatus('Enviado al servidor. Revisa Telegram para ver si fue aceptada o rechazada (te llega en segundos).');
 
       setTimeout(() => {
         if (tg && typeof tg.close === 'function') {
