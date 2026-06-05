@@ -138,6 +138,16 @@
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const acc = pos.coords.accuracy;
+          if (acc != null && acc > 50) {
+            setStatus(
+              'GPS impreciso: ±' + Math.round(acc) + 'm (límite 50m). ' +
+              'Esperá unos segundos al aire libre y volvé a tocar el botón. ' +
+              'Si estás dentro de un vehículo o edificio cerrado, salí afuera primero.',
+              'error'
+            );
+            btn.disabled = false;
+            return;
+          }
           setStatus('Coords detectadas: ±' + Math.round(acc) + 'm. Enviando...');
           submitToBackend(pos);
         },
